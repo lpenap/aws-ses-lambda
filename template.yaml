@@ -1,0 +1,72 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: SES email forwarder — Python 3.12
+
+# After deploying, update your SES receipt rule to invoke this Lambda's ARN.
+
+Parameters:
+  EmailBucket:
+    Type: String
+    Description: S3 bucket where SES stores raw inbound emails.
+
+  EmailKeyPrefix:
+    Type: String
+    Default: ""
+    Description: S3 key prefix (include trailing slash, e.g. "email/").
+
+  ForwardMapping:
+    Type: String
+    Description: |
+      JSON object mapping recipient addresses to forwarding destinations.
+      Example: {"you@domain.com": ["dest@gmail.com"], "@domain.com": ["fallback@gmail.com"]}
+
+  FromEmail:
+    Type: String
+    Default: ""
+    Description: Verified SES sender address. Defaults to original recipient if blank.
+
+  SubjectPrefix:
+    Type: String
+    Default: ""
+    Description: String prepended to the Subject header of forwarded emails.
+
+  AllowPlusSign:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Strip +tag from recipient address before forward-mapping lookup.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 30
+    MemorySize: 128
+
+Resources:
+  SesForwarderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: ses-email-forwarder
+      CodeUri: src/
+      Handler: lambda_function.lambda_handler
+      Description: Forward inbound SES emails to configured destinations.
+      Environment:
+        Variables:
+          EMAIL_BUCKET: !Ref EmailBucket
+          EMAIL_KEY_PREFIX: !Ref EmailKeyPrefix
+          FORWARD_MAPPING: !Ref ForwardMapping
+          FROM_EMAIL: !Ref FromEmail
+          SUBJECT_PREFIX: !Ref SubjectPrefix
+          ALLOW_PLUS_SIGN: !Ref AllowPlusSign
+      Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref EmailBucket
+        - Statement:
+            - Effect: Allow
+              Action: ses:SendRawEmail
+              Resource: "*"
+
+Outputs:
+  FunctionArn:
+    Description: Lambda ARN — use this in your SES receipt rule.
+    Value: !GetAtt SesForwarderFunction.Arn

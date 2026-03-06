@@ -1,0 +1,23 @@
+# Copy to samconfig.toml and fill in your values.
+# samconfig.toml is gitignored — it may contain account-specific details.
+
+version = 0.1
+
+[default.global.parameters]
+stack_name = "ses-email-forwarder"
+region = "us-east-1"         # SES is available in us-east-1, us-west-2, eu-west-1
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+s3_bucket = ""               # SAM will create one on first `sam deploy --guided`
+
+[default.deploy.parameters]
+parameter_overrides = [
+  "EmailBucket=your-ses-bucket-name",
+  "EmailKeyPrefix=email/",
+  "ForwardMapping={\"you@yourdomain.com\":[\"dest@gmail.com\"],\"@yourdomain.com\":[\"fallback@gmail.com\"]}",
+  "FromEmail=noreply@yourdomain.com",
+  # SubjectPrefix and AllowPlusSign are omitted — CloudFormation uses the template defaults ("" and "false").
+  # Add them here only if you want non-default values, e.g.:
+  # "SubjectPrefix=[FWD] ",
+  # "AllowPlusSign=true",
+]
