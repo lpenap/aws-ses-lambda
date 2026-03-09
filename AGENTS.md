@@ -28,13 +28,32 @@ pytest tests/ -v
 
 Always run tests after modifying `src/lambda_function.py`.
 
-## Deployed Lambda
+## Deployed infrastructure
 
-- **Function name:** `ses-email-forwarder`
-- **Region:** `us-east-1`
-- **Runtime:** python3.12
-- **S3 bucket:** `ses-forwarding-unified-mailbox`
+- **Lambda:** `ses-email-forwarder` (us-east-1, python3.12)
+- **S3 bucket:** `ses-forwarding-unified-mailbox` (7-day lifecycle on `email/`)
 - **Key prefix:** `email/`
+- **SES rule set:** `default-rule-set`
+- **SES receipt rules:**
+  - `arepaswithfriends-com-email-forwarding` — handles `arepaswithfriends.com` addresses
+  - `penapereira-com-email-forwarding` — handles `penapereira.com` addresses
+
+### Adding a new domain
+
+1. Verify the domain in SES (**SES → Verified identities → Add domain**)
+2. Add an MX record: `10 inbound-smtp.us-east-1.amazonaws.com`
+3. Create a new SES receipt rule pointing to this Lambda and `ses-forwarding-unified-mailbox`
+4. Add a Lambda invoke permission scoped to the new rule:
+   ```bash
+   aws lambda add-permission \
+     --function-name ses-email-forwarder \
+     --statement-id allowSesInvoke-RULENAME \
+     --action lambda:InvokeFunction \
+     --principal ses.amazonaws.com \
+     --source-account YOUR_ACCOUNT_ID \
+     --source-arn arn:aws:ses:us-east-1:YOUR_ACCOUNT_ID:receipt-rule-set/default-rule-set:receipt-rule/RULENAME
+   ```
+5. Update `FORWARD_MAPPING` via the `env.json` workaround below
 
 ## Environment variables
 

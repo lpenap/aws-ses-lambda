@@ -1,8 +1,11 @@
-# Amazon SES Email Forwarder - aws-ses-lambda
+# AWS SES Email Forwarder
 
-Forwards inbound emails received by AWS SES to any destination address.
+Forwards inbound emails received by any AWS SES verified domain to any destination address.
+It can also handle emails from multiple domains.
 
 **Architecture:** SES → S3 (stores raw email) → Lambda → SES (forward)
+
+**First time?** See [SETUP.md](./SETUP.md) for a complete step-by-step installation guide.
 
 ---
 
@@ -20,14 +23,16 @@ aws-ses-lambda/
 ├── samconfig.toml.example        # SAM deploy config template
 ├── .env.example                  # env var reference
 ├── .gitignore
-└── requirements-dev.txt          # pytest, boto3 for local dev
+├── requirements-dev.txt          # pytest, boto3 for local dev
+├── SETUP.md                      # step-by-step installation guide
+└── AGENTS.md                     # instructions for AI agents
 ```
 
 ---
 
 ## Configuration
 
-All configuration is via environment variables. Set them in `template.yaml` parameters (or `samconfig.toml`) for deployed Lambda, or in `.env` for local testing with `sam local`.
+All configuration is via environment variables set as CloudFormation parameters in `samconfig.toml`.
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
@@ -51,10 +56,10 @@ Example:
 
 ```json
 {
-  "luis@example.com":    ["luis@gmail.com"],
-  "bob@example.com":     ["bob@gmail.com"],
-  "@example.com":        ["fallback@gmail.com"],
-  "@":                   ["admin@gmail.com"]
+  "you@example.com":   ["you@gmail.com"],
+  "bob@example.com":   ["bob@gmail.com"],
+  "@example.com":      ["fallback@gmail.com"],
+  "@":                 ["admin@gmail.com"]
 }
 ```
 
@@ -66,111 +71,10 @@ Example:
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
-
 pytest tests/ -v
 ```
 
 All 24 unit tests run with mocked boto3 — no AWS credentials required.
-
----
-
-## Deployment
-
-### Prerequisites
-
-- [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html)
-- AWS credentials configured (`aws configure` or environment)
-- A verified SES domain
-- An SES receipt rule that stores inbound emails to S3
-
-### 0. Point your domain's MX records to SES
-
-SES can only receive email for your domain if its MX record points to the SES inbound SMTP endpoint for your region.
-
-**MX record format:**
-
-| Field | Value |
-|---|---|
-| Type | `MX` |
-| Name | `@` (root domain) or a subdomain (e.g. `mail`) |
-| Value / Mail server | `inbound-smtp.<region>.amazonaws.com` |
-| Priority | `10` |
-
-**Regional endpoints:**
-
-| Region | Endpoint |
-|---|---|
-| US East (N. Virginia) | `inbound-smtp.us-east-1.amazonaws.com` |
-| US West (Oregon) | `inbound-smtp.us-west-2.amazonaws.com` |
-| EU (Ireland) | `inbound-smtp.eu-west-1.amazonaws.com` |
-
-SES email receiving is only available in the three regions above. Your Lambda can live in any region, but the SES receipt rule must be in one of these.
-
-**Example (receiving email for the root domain at Route 53):**
-
-```
-Record type:  MX
-Record name:  (blank / @)
-Value:        10 inbound-smtp.us-east-1.amazonaws.com
-TTL:          300
-```
-
-> If you already have an MX record pointing to another mail provider (e.g. Google Workspace), removing it will stop email delivery to that provider. If you only want SES to handle certain addresses, consider routing a subdomain instead (e.g. `MX` on `mail.example.com` and forwarding addresses like `anything@mail.example.com`).
-
-**Verify propagation:**
-
-```bash
-dig MX yourdomain.com +short
-# should return: 10 inbound-smtp.us-east-1.amazonaws.com.
-```
-
-Once the MX record is in place, verify your domain in SES (**SES → Verified identities → Add domain**) and enable email receiving.
-
-### 1. Configure samconfig.toml
-
-```bash
-cp samconfig.toml.example samconfig.toml
-```
-
-Edit `samconfig.toml` and fill in your values:
-
-- `EmailBucket` — the S3 bucket your SES receipt rule writes to
-- `ForwardMapping` — JSON mapping of recipient → destination(s)
-- `FromEmail` — a verified SES sender address (optional but recommended)
-- `EmailKeyPrefix` — the S3 key prefix configured in your receipt rule (e.g. `email/`)
-
-### 2. Build and deploy
-
-First deployment (interactive, creates S3 artifact bucket):
-
-```bash
-sam build
-sam deploy --guided
-```
-
-Subsequent deployments:
-
-```bash
-sam build
-sam deploy
-```
-
-### 3. Update your SES receipt rule
-
-After deploying, SAM prints the Lambda ARN:
-
-```
-Outputs
--------
-FunctionArn  arn:aws:lambda:us-east-1:123456789012:function:ses-email-forwarder
-```
-
-In the AWS Console:
-
-1. Go to **SES → Email receiving → Receipt rule sets**
-2. Open your receipt rule
-3. Add or update the **Lambda** action to invoke the ARN above
-4. Make sure the **S3** action (which stores the raw email) runs **before** the Lambda action
 
 ---
 
@@ -185,4 +89,3 @@ In the AWS Console:
    - Optionally prepends `SUBJECT_PREFIX` to the subject
    - Removes `Return-Path`, `Sender`, `Message-ID`, and `DKIM-Signature`
 5. Lambda sends the rewritten email via SES `SendRawEmail` to the destination(s)
-
